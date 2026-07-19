@@ -39,6 +39,8 @@ npm run verify:runtime
 
 `npm run verify:runtime` expects the server to already be running. It checks REST health, GraphQL health, registration, duplicate-email handling, input validation, users, posts, 404 handling, Socket.IO handshake, and removes its temporary test user.
 
+All source, configuration, and local utility scripts in this project are written in TypeScript.
+
 ## Manual Checks
 
 REST health:
