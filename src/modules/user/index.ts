@@ -1,2 +1,2 @@
-export * from './gql';
-export * from './user.service';
+import userRouter from "./user.router";
+export { userRouter };

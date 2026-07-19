@@ -1,42 +1,62 @@
-import { StatusCodes } from 'http-status-codes';
-
-import { AppError } from '../../common/exception';
-import { type AuthResult } from '../../common/interfaces';
-import { toPublicUser } from '../../common/mappers';
-import { generateAccessToken, hashPassword } from '../../common/utils';
-import { userRepository } from '../../database';
-
-import { parseRegisterInput, type RegisterInputDto } from './auth.dto';
+import { UserRepository } from "../../db";
+import { BadRequestException, compareHash, ConflictException, emailEventEmitter, hashValue, NotFoundException } from "../../utils";
+import { ConfirmEmailDTO, LoginDTO, RegisterDTO, SafeUserDTO } from "./dtos";
+import AuthFactory from "./auth.factory";
+import { IUser } from "../../shared";
+import AuthProvider from "./auth.provider";
+import AuthAdapter from "./auth.adapter";
 
 class AuthService {
-  constructor(private readonly users = userRepository) {}
+    private readonly _userRepository = new UserRepository();
+    private readonly _authFactory = new AuthFactory();
 
-  async register(input: RegisterInputDto): Promise<AuthResult> {
-    const validatedInput = parseRegisterInput(input);
+    /********************************* Register *********************************/
+    register = async (registerDTO: RegisterDTO) => {
+        // Handle existing email
+        if (await this._userRepository.exists({ email: registerDTO.email, isDeleted: { $ne: true } })) throw new ConflictException("Email already exists");
+        // Handle password mismatch
+        if (registerDTO.password !== registerDTO.confirmPassword) throw new BadRequestException("Passwords do not match");
 
-    const existingUser = await this.users.findByEmail(validatedInput.email);
+        // Create user object
+        const user = await this._authFactory.register(registerDTO);
+        // Send confirmation email
+        emailEventEmitter.emit("confirmEmail", { to: user.email, otp: user.otp });
 
-    if (existingUser) {
-      throw new AppError('Email already exists', StatusCodes.CONFLICT, 'EMAIL_ALREADY_EXISTS');
-    }
+        // Hash otp before saving to database
+        user.otp = await hashValue({ plainText: user.otp });
 
-    const hashedPassword = await hashPassword(validatedInput.password);
-    const createdUser = await this.users.createUser({
-      userName: validatedInput.userName,
-      email: validatedInput.email,
-      password: hashedPassword
-    });
+        // Create user and save to database
+        const createdUser: Partial<IUser> = await this._userRepository.create(user);
 
-    const publicUser = toPublicUser(createdUser);
+        // Create safe user object to create jwt token
+        const safeUser: SafeUserDTO = AuthAdapter.toSafeUser(createdUser);
 
-    return {
-      token: generateAccessToken({
-        sub: publicUser.id,
-        email: publicUser.email
-      }),
-      user: publicUser
+        return `bearer ${await AuthProvider.createToken(safeUser)}`;
     };
-  }
+
+    /********************************* Confirm Email *********************************/
+    confirmEmail = async (confirmEmailDTO: ConfirmEmailDTO) => {
+        await AuthProvider.checkOtp(confirmEmailDTO);
+
+        // Update user to set confirmed to true and remove otp and otpExpiration
+        await this._userRepository.updateOne({ email: confirmEmailDTO.email }, { $set: { confirmed: true }, $unset: { otp: "", otpExpiration: "" } });
+    };
+
+    /********************************* Login *********************************/
+    login = async (loginDTO: LoginDTO) => {
+        // Get user by email
+        const user = await this._userRepository.exists({ email: loginDTO.email, isDeleted: { $ne: true } });
+
+        // Handle user not found
+        if (!user) throw new NotFoundException("User not found");
+        // Handle invalid password
+        if (!(await compareHash({ plainText: loginDTO.password, cipherText: user.password }))) throw new BadRequestException("Invalid password");
+
+        // Create safe user object to create jwt token
+        const safeUser: SafeUserDTO = AuthAdapter.toSafeUser(user);
+
+        return `bearer ${await AuthProvider.createToken(safeUser)}`;
+    };
 }
 
-export const authService = new AuthService();
+export default new AuthService();

@@ -1,3 +1,2 @@
-export * from './auth.dto';
-export * from './auth.service';
-export * from './gql';
+import authRouter from "./auth.router";
+export { authRouter };

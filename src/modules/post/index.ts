@@ -1,1 +1,2 @@
-export * from './gql';
+import postRouter from "./post.router";
+export { postRouter };

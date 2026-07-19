@@ -1,49 +1,26 @@
-import { type Server as HttpServer } from 'node:http';
+import cors from "cors";
+import express, { type Application } from "express";
+import { ApolloServer } from "@apollo/server";
+import { expressMiddleware } from "@as-integrations/express5";
 
-import { expressMiddleware } from '@as-integrations/express5';
-import { ApolloServer } from '@apollo/server';
-import { ApolloServerPluginDrainHttpServer } from '@apollo/server/plugin/drainHttpServer';
-import { type Express } from 'express';
-import { type GraphQLFormattedError } from 'graphql';
+import { devConfig } from "../config/dev.config";
+import { buildGraphqlContext, formatGraphqlError, graphqlResolvers, graphqlTypeDefs, type GraphqlContext } from "../modules/graphql";
 
-import { AppError } from '../common/exception';
-import { env } from '../config';
-import { graphqlResolvers, graphqlTypeDefs } from '../modules/graphql';
+export const mountGraphqlServer = async (app: Application): Promise<void> => {
+    const server = new ApolloServer<GraphqlContext>({
+        typeDefs: graphqlTypeDefs,
+        resolvers: graphqlResolvers as any,
+        formatError: formatGraphqlError,
+    });
 
-const toGraphqlError = (
-  formattedError: GraphQLFormattedError,
-  error: unknown
-): GraphQLFormattedError => {
-  const originalError =
-    error && typeof error === 'object' && 'originalError' in error
-      ? (error as { originalError?: unknown }).originalError
-      : undefined;
+    await server.start();
 
-  if (originalError instanceof AppError) {
-    return {
-      message: originalError.message,
-      extensions: {
-        code: originalError.code,
-        statusCode: originalError.statusCode
-      }
-    };
-  }
-
-  return formattedError;
-};
-
-export const mountGraphqlServer = async (
-  app: Express,
-  httpServer: HttpServer
-): Promise<void> => {
-  const server = new ApolloServer({
-    typeDefs: graphqlTypeDefs,
-    resolvers: graphqlResolvers,
-    plugins: [ApolloServerPluginDrainHttpServer({ httpServer })],
-    formatError: toGraphqlError
-  });
-
-  await server.start();
-
-  app.use(env.graphqlPath, expressMiddleware(server));
+    app.use(
+        devConfig.GRAPHQL_PATH || "/graphql",
+        cors({ origin: "*" }),
+        express.json(),
+        expressMiddleware(server, {
+            context: buildGraphqlContext,
+        }),
+    );
 };

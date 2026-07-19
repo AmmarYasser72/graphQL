@@ -1,2 +1,2 @@
-export * from './post.resolver';
-export * from './post.schema.gql';
+export * from "./post.resolver";
+export * from "./post.schema.gql";

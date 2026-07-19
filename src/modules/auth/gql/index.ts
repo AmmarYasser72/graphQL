@@ -1,2 +1,2 @@
-export * from './auth.resolver';
-export * from './auth.schema.gql';
+export * from "./auth.resolver";
+export * from "./auth.schema.gql";
